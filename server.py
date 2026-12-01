@@ -111,6 +111,26 @@ def handle_client(client_socket, address):
                                             "message": f"Joined as {username}."
                                         }
 
+                        elif request.get("type") == "leave":
+                            if username is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "You are not on the board."
+                                }
+                            else:
+                                left_username = username
+
+                                with users_lock:
+                                    users.pop(left_username, None)
+
+                                username = None
+
+                                response = {
+                                    "type": "ok",
+                                    "action": "leave",
+                                    "message": "Left the public board. Use %join to rejoin."
+                                }
+
                         elif request.get("type") == "post":
                             subject = request.get("subject")
                             body = request.get("body")
@@ -253,6 +273,17 @@ def handle_client(client_socket, address):
                                 "sender": posted_message["sender"],
                                 "post_date": posted_message["post_date"],
                                 "subject": posted_message["subject"]
+                            },
+                            exclude_socket=client_socket
+                        )
+                    elif (
+                            response.get("type") == "ok"
+                            and response.get("action") == "leave"
+                    ):
+                        broadcast(
+                            {
+                                "type": "user_left",
+                                "username": left_username
                             },
                             exclude_socket=client_socket
                         )

@@ -125,8 +125,8 @@ def main():
             )
             receiver.start()
 
-            print("Commands: %users, %post, %message <id>, %exit")
-
+            print("Commands: %join, %leave, %users,"
+                  " %post, %message <id>, %exit")
             try:
                 while receiver.is_alive():
                     command = input("> ").strip()
@@ -173,8 +173,26 @@ def main():
                         outgoing = json.dumps(request) + "\n"
                         client_socket.sendall(outgoing.encode("utf-8"))
 
+                    elif command == "%leave":
+                        request = {"type": "leave"}
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    elif command == "%join":
+                        username = input("Enter a username: ").strip()
+
+                        request = {
+                            "type": "join",
+                            "username": username
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
                     else:
-                        print("Commands: %users, %post, %message <id>, %exit")
+                        print("Commands: %join, %leave, %users,"
+                              " %post, %message <id>, %exit")
 
             except (KeyboardInterrupt, EOFError):
                 print("\nExiting...")
