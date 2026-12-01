@@ -34,6 +34,15 @@ def receive_messages(reader):
                     f"{response['subject']}"
                 )
 
+            elif response_type == "message":
+                print(
+                    f"\n{response['id']}, "
+                    f"{response['sender']}, "
+                    f"{response['post_date']}, "
+                    f"{response['subject']}"
+                )
+                print(response["body"])
+
             else:
                 print(f"\nServer: {response.get('message', response)}")
 
@@ -93,7 +102,7 @@ def main():
             )
             receiver.start()
 
-            print("Commands: %users, %post, %exit")
+            print("Commands: %users, %post, %message <id>, %exit")
 
             try:
                 while receiver.is_alive():
@@ -120,8 +129,29 @@ def main():
                         outgoing = json.dumps(request) + "\n"
                         client_socket.sendall(outgoing.encode("utf-8"))
 
+                    elif command == "%message" or command.startswith("%message "):
+                        parts = command.split()
+
+                        if len(parts) != 2:
+                            print("Usage: %message <id>")
+                            continue
+
+                        try:
+                            message_id = int(parts[1])
+                        except ValueError:
+                            print("Message ID must be an integer.")
+                            continue
+
+                        request = {
+                            "type": "message",
+                            "id": message_id
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
                     else:
-                        print("Commands: %users, %post, %exit")
+                        print("Commands: %users, %post, %message <id>, %exit")
 
             except (KeyboardInterrupt, EOFError):
                 print("\nExiting...")

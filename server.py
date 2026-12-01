@@ -166,6 +166,33 @@ def handle_client(client_socket, address):
                                 "action": "ping",
                                 "message": "Server received your request."
                             }
+                        elif request.get("type") == "message":
+                            message_id = request.get("id")
+
+                            if username is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Join the board first."
+                                }
+
+                            elif type(message_id) is not int or message_id < 1:
+                                response = {
+                                    "type": "error",
+                                    "message": "Message ID must be a positive integer."
+                                }
+
+                            else:
+                                with messages_lock:
+                                    stored_message = messages.get(message_id)
+
+                                if stored_message is None:
+                                    response = {
+                                        "type": "error",
+                                        "message": "Message not found."
+                                    }
+                                else:
+                                    response = dict(stored_message)
+                                    response["type"] = "message"
 
                         else:
                             response = {
