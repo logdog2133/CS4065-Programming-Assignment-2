@@ -89,11 +89,22 @@ def handle_client(client_socket, address):
                                     else:
                                         existing_users = list(users.keys())
 
-                                        username = proposed_name
-                                        users[username] = {
-                                            "socket": client_socket,
-                                            "send_lock": send_lock
-                                        }
+                                        with messages_lock:
+                                            recent_messages = [
+                                                {
+                                                    "id": message["id"],
+                                                    "sender": message["sender"],
+                                                    "post_date": message["post_date"],
+                                                    "subject": message["subject"]
+                                                }
+                                                for message in list(messages.values())[-2:]
+                                            ]
+
+                                            username = proposed_name
+                                            users[username] = {
+                                                "socket": client_socket,
+                                                "send_lock": send_lock
+                                            }
                                         response = {
                                             "type": "ok",
                                             "action": "join",
@@ -214,6 +225,16 @@ def handle_client(client_socket, address):
                             },
                             send_lock
                         )
+
+                        send_message(
+                            client_socket,
+                            {
+                                "type": "history",
+                                "messages": recent_messages
+                            },
+                            send_lock
+                        )
+
                         broadcast(
                             {
                                 "type": "user_joined",

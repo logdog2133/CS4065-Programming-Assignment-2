@@ -43,6 +43,20 @@ def receive_messages(reader):
                 )
                 print(response["body"])
 
+            elif response_type == "history":
+                if not response["messages"]:
+                    print("\nNo previous posts.")
+                else:
+                    print("\nLatest posts:")
+
+                    for message in response["messages"]:
+                        print(
+                            f"{message['id']}, "
+                            f"{message['sender']}, "
+                            f"{message['post_date']}, "
+                            f"{message['subject']}"
+                        )
+
             else:
                 print(f"\nServer: {response.get('message', response)}")
 
@@ -84,6 +98,15 @@ def main():
 
                     if response_type == "user_left":
                         print(f"{response['username']} left the board.")
+                        continue
+
+                    if response_type == "new_post":
+                        print(
+                            f"\n{response['id']}, "
+                            f"{response['sender']}, "
+                            f"{response['post_date']}, "
+                            f"{response['subject']}"
+                        )
                         continue
 
                     print(f"Server: {response['message']}")
