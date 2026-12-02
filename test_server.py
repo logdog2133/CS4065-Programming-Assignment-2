@@ -74,6 +74,9 @@ class ServerTest(unittest.TestCase):
     def post(self, client, subject):
         return self.request(client, {"type": "post", "subject": subject, "body": f"{subject} body"})
 
+    def grouppost(self, client, group, subject):
+        return self.request(client, {"type": "grouppost", "group": group, "subject": subject, "body": f"{subject} body"})
+
     def test_join_shows_earlier_users_and_last_two_posts(self):
         alice, _ = self.join("alice")
         for subject in ["first", "second", "third"]:
@@ -203,7 +206,7 @@ class ServerTest(unittest.TestCase):
     def test_group_requests_need_board_join(self):
         client = self.connect()
 
-        for kind in ["groupjoin", "groupusers"]:
+        for kind in ["groupjoin", "groupusers", "grouppost", "groupmessage"]:
             self.assertEqual(
                 self.request(client, {"type": kind, "group": 1}),
                 {"type": "error", "message": "Join the board first."}
@@ -213,7 +216,7 @@ class ServerTest(unittest.TestCase):
         alice, _ = self.join("alice")
 
         for group in [0, 6, "nope", None, True, []]:
-            for kind in ["groupjoin", "groupusers"]:
+            for kind in ["groupjoin", "groupusers", "grouppost", "groupmessage"]:
                 self.assertEqual(
                     self.request(alice, {"type": kind, "group": group}),
                     {"type": "error", "message": "Group not found."}
@@ -235,6 +238,117 @@ class ServerTest(unittest.TestCase):
             self.request(alice, {"type": "groupusers", "group": 1}),
             {"type": "error", "message": "You are not in that group."}
         )
+
+    def test_grouppost_reaches_only_that_group(self):
+        alice, _ = self.join("alice")
+        bob, _ = self.join("bob")
+        carol, _ = self.join("carol")
+        dave, _ = self.join("dave")
+        self.groupjoin(alice, 1)
+        self.groupjoin(bob, 1)
+        self.groupjoin(carol, 2)
+        for client in (alice, bob, carol):
+            self.pending(client)
+
+        posted = self.grouppost(alice, 1, "hello")
+
+        posted.pop("message")
+        self.assertEqual(posted, {"type": "ok", "action": "grouppost", "group": 1, "id": 1})
+        new_post = self.receive(bob)
+        self.assertRegex(new_post.pop("post_date"), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        self.assertEqual(new_post, {"type": "new_post", "group": 1, "id": 1, "sender": "alice", "subject": "hello"})
+        for client in (alice, carol, dave):
+            self.assertEqual(self.pending(client), [])
+
+    def test_group_post_ids_count_per_group(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.groupjoin(alice, 2)
+
+        ids = [self.grouppost(alice, group, "hi")["id"] for group in [1, 1, 2]]
+
+        self.assertEqual(ids, [1, 2, 1])
+
+    def test_groupmessage_returns_body(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.grouppost(alice, 1, "hello")
+
+        message = self.request(alice, {"type": "groupmessage", "group": "general", "id": 1})
+
+        message.pop("post_date")
+        self.assertEqual(
+            message,
+            {"type": "message", "group": 1, "id": 1, "sender": "alice", "subject": "hello", "body": "hello body"}
+        )
+
+    def test_groupjoin_shows_last_two_posts_of_that_group_only(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.groupjoin(alice, 2)
+        for subject in ["first", "second", "third"]:
+            self.grouppost(alice, 1, subject)
+        self.grouppost(alice, 2, "other group")
+        self.post(alice, "public")
+        bob, _ = self.join("bob")
+
+        _, _, history = self.groupjoin(bob, 1)
+
+        self.assertEqual(history["group"], 1)
+        self.assertEqual(
+            [(message["id"], message["sender"], message["subject"]) for message in history["messages"]],
+            [(2, "alice", "second"), (3, "alice", "third")]
+        )
+        self.assertNotIn("body", history["messages"][0])
+
+    def test_group_posts_stay_off_the_public_board(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.grouppost(alice, 1, "secret")
+
+        _, (_, _, history, _) = self.join("bob")
+
+        self.assertEqual(history["messages"], [])
+
+    def test_group_post_and_message_need_membership(self):
+        alice, _ = self.join("alice")
+        carol, _ = self.join("carol")
+        self.groupjoin(carol, 2)
+        self.grouppost(carol, 2, "private")
+        self.pending(alice)
+
+        for message in [
+            {"type": "grouppost", "group": 2, "subject": "hi", "body": "hi"},
+            {"type": "groupmessage", "group": 2, "id": 1}
+        ]:
+            self.assertEqual(self.request(alice, message), {"type": "error", "message": "You are not in that group."})
+
+    def test_grouppost_rejects_empty_subject_or_body(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+
+        for subject, body in [("", "body"), ("subject", "  "), (None, "body"), ("subject", 5)]:
+            self.assertEqual(
+                self.request(alice, {"type": "grouppost", "group": 1, "subject": subject, "body": body}),
+                {"type": "error", "message": "Subject and body cannot be empty."}
+            )
+
+    def test_groupmessage_rejects_bad_ids(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.groupjoin(alice, 2)
+        self.grouppost(alice, 2, "only in group 2")
+
+        for message_id in [0, -1, "1", True, None]:
+            self.assertEqual(
+                self.request(alice, {"type": "groupmessage", "group": 1, "id": message_id}),
+                {"type": "error", "message": "Message ID must be a positive integer."}
+            )
+        for message_id in [1, 99]:
+            self.assertEqual(
+                self.request(alice, {"type": "groupmessage", "group": 1, "id": message_id}),
+                {"type": "error", "message": "Message not found."}
+            )
 
 
 if __name__ == "__main__":

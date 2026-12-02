@@ -13,7 +13,9 @@ next_message_id = 1 # Message id tracker gets incremented as messages are posted
 groups = { # The five private groups, each with its own member list
     group_id: {
         "name": name,
-        "members": {} # Maps usernames in this group to their client socket and send lock
+        "members": {}, # Maps usernames in this group to their client socket and send lock
+        "messages": {}, # Holds messages that were posted to this group's board
+        "next_message_id": 1 # Each group numbers its own posts
     }
     for group_id, name in enumerate(
         ["General", "Sports", "Music", "Movies", "Gaming"],
@@ -37,6 +39,11 @@ def find_group(group_key):
                 return group_id
 
     return None
+
+# Checks whether a user is a member of a group
+def is_member(group_id, username):
+    with groups_lock:
+        return username in groups[group_id]["members"]
 
 # Main function for sending messages. Requires the socket of the client that is receiving the message,
 # the message itself, and that client's send lock
@@ -273,6 +280,16 @@ def handle_client(client_socket, address):
                                     else:
                                         existing_members = list(members.keys()) # Get members who joined earlier
                                         group_recipients = list(members.values()) # Copy who to notify before releasing the lock
+                                        # Get the last two post summaries from this group
+                                        recent_messages = [
+                                            {
+                                                "id": message["id"],
+                                                "sender": message["sender"],
+                                                "post_date": message["post_date"],
+                                                "subject": message["subject"]
+                                            }
+                                            for message in list(groups[group_id]["messages"].values())[-2:]
+                                        ]
                                         # Add client to the group
                                         members[username] = {
                                             "socket": client_socket,
@@ -316,6 +333,114 @@ def handle_client(client_socket, address):
                                         "group": group_id,
                                         "users": group_members
                                     }
+
+                        # Group post functionality stores a post on one group's board
+                        elif request.get("type") == "grouppost":
+                            group_id = find_group(request.get("group")) # None if the group doesn't exist
+                            subject = request.get("subject")
+                            body = request.get("body")
+
+                            if username is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Join the board first."
+                                }
+
+                            elif group_id is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Group not found."
+                                }
+
+                            elif not is_member(group_id, username): # Only members can post to a group
+                                response = {
+                                    "type": "error",
+                                    "message": "You are not in that group."
+                                }
+
+                            # Subject and body must both be strings and not empty
+                            elif (
+                                    not isinstance(subject, str)
+                                    or not subject.strip()
+                                    or not isinstance(body, str)
+                                    or not body.strip()
+                            ):
+                                response = {
+                                    "type": "error",
+                                    "message": "Subject and body cannot be empty."
+                                }
+
+                            else:
+                                with groups_lock: # Grab the group lock before assigning an ID and storing the post
+                                    group = groups[group_id]
+                                    message_id = group["next_message_id"]
+                                    group["next_message_id"] += 1 # Set next ID for a future post in this group
+
+                                    # Store sender, post date in UTC, subject, and body
+                                    posted_message = {
+                                        "id": message_id,
+                                        "sender": username,
+                                        "post_date": datetime.now(timezone.utc).strftime(
+                                            "%Y-%m-%dT%H:%M:%SZ"
+                                        ),
+                                        "subject": subject.strip(),
+                                        "body": body
+                                    }
+
+                                    group["messages"][message_id] = posted_message # Save post under its ID
+                                    group_recipients = list(group["members"].values()) # Copy who to notify before releasing the lock
+
+                                response = {
+                                    "type": "ok",
+                                    "action": "grouppost",
+                                    "group": group_id,
+                                    "id": message_id,
+                                    "message": f"Posted message {message_id} to {groups[group_id]['name']}."
+                                }
+
+                        # Group message functionality retrieves a post from one group's board using its ID
+                        elif request.get("type") == "groupmessage":
+                            group_id = find_group(request.get("group")) # None if the group doesn't exist
+                            message_id = request.get("id")
+
+                            if username is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Join the board first."
+                                }
+
+                            elif group_id is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Group not found."
+                                }
+
+                            elif not is_member(group_id, username): # Only members can read a group's posts
+                                response = {
+                                    "type": "error",
+                                    "message": "You are not in that group."
+                                }
+
+                            # Require a positive integer
+                            elif type(message_id) is not int or message_id < 1:
+                                response = {
+                                    "type": "error",
+                                    "message": "Message ID must be a positive integer."
+                                }
+
+                            else:
+                                with groups_lock:
+                                    stored_message = groups[group_id]["messages"].get(message_id) # Look up requested post in this group
+
+                                if stored_message is None:
+                                    response = {
+                                        "type": "error",
+                                        "message": "Message not found."
+                                    }
+                                else:
+                                    response = dict(stored_message) # Copy the post so the stored version isn't changed
+                                    response["type"] = "message"
+                                    response["group"] = group_id
 
                         # Ping confirms the server received a request
                         elif request.get("type") == "ping":
@@ -438,7 +563,7 @@ def handle_client(client_socket, address):
                             {
                                 "type": "history",
                                 "group": group_id,
-                                "messages": []
+                                "messages": recent_messages
                             },
                             send_lock
                         )
@@ -449,6 +574,23 @@ def handle_client(client_socket, address):
                                 "group": group_id,
                                 "username": username
                             },
+                            recipients=group_recipients
+                        )
+                    # A successful group post sends its summary to the other members of that group
+                    elif (
+                            response.get("type") == "ok"
+                            and response.get("action") == "grouppost"
+                    ):
+                        broadcast(
+                            {
+                                "type": "new_post",
+                                "group": group_id,
+                                "id": posted_message["id"],
+                                "sender": posted_message["sender"],
+                                "post_date": posted_message["post_date"],
+                                "subject": posted_message["subject"]
+                            },
+                            exclude_socket=client_socket,
                             recipients=group_recipients
                         )
                     # Successful leave notifies remaining users
