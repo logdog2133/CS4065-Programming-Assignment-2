@@ -26,7 +26,7 @@ Each client needs a unique username
 - %join Joins the public board
 - %leave Leaves the public board
 - %users Displays public board members
-- $post Create a public post
+- %post Create a public post
 - %message <id> REtrieve a public message
 - %exit Disconnect from the server
 
@@ -35,7 +35,7 @@ Each client needs a unique username
 - %groupjoin <group> Join a group using the group ID
 - %groupusers <group> Displays members of a group
 - %grouppost <group> Create a post in a group
-- $groupmessage <group> <id> Retrieve a group message
+- %groupmessage <group> <id> Retrieve a group message
 - %groupleave <group> Leaves a group
 
 
