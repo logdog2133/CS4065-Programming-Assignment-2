@@ -67,8 +67,26 @@ def receive_messages(reader):
 
 def main():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
-        client_socket.connect((HOST, PORT))
-        print(f"Connected to {HOST}:{PORT}")
+        host = input(f"Server address [{HOST}]: ").strip() or HOST
+        port_text = input(f"Server port [{PORT}]: ").strip()
+
+        # Try to set the port as what the client input, otherwise set it as the default val
+        try:
+            port = int(port_text) if port_text else PORT
+
+            if not 1 <= port <= 65535:
+                print("Port must be between 1 and 65535.")
+                return
+
+            client_socket.connect((host, port))
+        except ValueError:
+            print("Port must be an integer.")
+            return
+        except OSError as error:
+            print(f"Could not connect: {error}")
+            return
+
+        print(f"Connected to {host}:{port}")
 
         with client_socket.makefile("r", encoding="utf-8") as reader:
             while True:
