@@ -3,7 +3,7 @@ import socket
 import threading
 from datetime import datetime, timezone
 
-HOST = "127.0.0.1" # Default host address
+HOST = "0.0.0.0" # Default host address
 PORT = 5000 # Default port for client connections
 users = {}  # Maps active usernames to their client socket and send lock
 users_lock = threading.Lock() # User list lock
