@@ -4,9 +4,18 @@ import threading
 
 HOST = "127.0.0.1" # Default server address
 PORT = 5000 # Default server port
+COMMANDS = ("Commands: %join, %leave, %users, %post, %message <id>, %exit\n"
+            "Group commands: %groups, %groupjoin <group>, %groupusers <group>, %grouppost <group>,"
+            " %groupmessage <group> <id>, %groupleave <group>")
+
+# Groups can be picked by ID or by name, so digits are sent as an int ID
+def group_key(text):
+    return int(text) if text.isdigit() else text
 
 # Receiving functionality reads server responses while main thread handles user input
 def receive_messages(reader):
+    group_names = {} # Group IDs mapped to names, filled in when the server sends the group list
+
     try:
         for line in reader: # Read complete messages until server closes connection
             try:
@@ -16,22 +25,30 @@ def receive_messages(reader):
                 continue # Skip invalid message and keep receiving
 
             response_type = response.get("type") # Check which kind of response was received
+            group_name = group_names.get(response.get("group")) # Only set for responses about a group
+            place = f"group {group_name}" if group_name else "the board" # Where a join or leave happened
+            tag = f"[{group_name}] " if group_name else "" # Marks group responses so they stand out from the board
 
-            # Display notifications when another user joins or leaves the board
+            # Display notifications when another user joins or leaves the board or a group
             if response_type == "user_joined":
-                print(f"\n{response['username']} joined the board.")
+                print(f"\n{response['username']} joined {place}.")
 
             elif response_type == "user_left":
-                print(f"\n{response['username']} left the board.")
+                print(f"\n{response['username']} left {place}.")
 
             elif response_type == "users":
                 names = ", ".join(response["users"]) # Separate usernames with commas
-                print(f"\nUsers: {names or '(none)'}")
+                print(f"\n{tag}Users: {names or '(none)'}")
+
+            # Group list arrives after joining and when requested, and its names are kept for later responses
+            elif response_type == "groups":
+                group_names = {group["id"]: group["name"] for group in response["groups"]}
+                print("\nGroups: " + ", ".join(f"{group['id']} {group['name']}" for group in response["groups"]))
 
             # New post notifications show summary without message body
             elif response_type == "new_post":
                 print(
-                    f"\n{response['id']}, "
+                    f"\n{tag}{response['id']}, "
                     f"{response['sender']}, "
                     f"{response['post_date']}, "
                     f"{response['subject']}"
@@ -40,7 +57,7 @@ def receive_messages(reader):
             # Requested messages show summary and the full body
             elif response_type == "message":
                 print(
-                    f"\n{response['id']}, "
+                    f"\n{tag}{response['id']}, "
                     f"{response['sender']}, "
                     f"{response['post_date']}, "
                     f"{response['subject']}"
@@ -50,9 +67,9 @@ def receive_messages(reader):
             # History contains recent post summaries sent after joining
             elif response_type == "history":
                 if not response["messages"]:
-                    print("\nNo previous posts.")
+                    print(f"\n{tag}No previous posts.")
                 else:
-                    print("\nLatest posts:")
+                    print(f"\n{tag}Latest posts:")
 
                     for message in response["messages"]: # Display each recent post
                         print(
@@ -154,8 +171,7 @@ def main():
             )
             receiver.start()
 
-            print("Commands: %join, %leave, %users,"
-                  " %post, %message <id>, %exit")
+            print(COMMANDS)
             try:
                 while receiver.is_alive(): # Check if the receiving thread is still running before prompting
                     command = input("> ").strip() # Get the next command and remove surrounding spaces
@@ -224,10 +240,75 @@ def main():
                         outgoing = json.dumps(request) + "\n"
                         client_socket.sendall(outgoing.encode("utf-8"))
 
+                    # Groups functionality asks the server for the groups that can be joined
+                    elif command == "%groups":
+                        request = {"type": "groups"}
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Group join, users, and leave functionality each need one group ID or name after the command
+                    elif command.partition(" ")[0] in ("%groupjoin", "%groupusers", "%groupleave"):
+                        parts = command.split() # Separate the command from its group
+
+                        if len(parts) != 2: # Must have exactly one group
+                            print(f"Usage: {parts[0]} <group>")
+                            continue
+
+                        request = {
+                            "type": parts[0][1:], # Request type is the command without the %
+                            "group": group_key(parts[1])
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Group post functionality needs a group, then prompts for the subject and body like %post
+                    elif command.partition(" ")[0] == "%grouppost":
+                        parts = command.split()
+
+                        if len(parts) != 2:
+                            print("Usage: %grouppost <group>")
+                            continue
+
+                        subject = input("Subject: ")
+                        body = input("Body: ")
+
+                        request = {
+                            "type": "grouppost",
+                            "group": group_key(parts[1]),
+                            "subject": subject,
+                            "body": body
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Group message functionality needs a group and a message ID after the command
+                    elif command.partition(" ")[0] == "%groupmessage":
+                        parts = command.split()
+
+                        if len(parts) != 3: # Must have a group and an ID
+                            print("Usage: %groupmessage <group> <id>")
+                            continue
+
+                        try:
+                            message_id = int(parts[2]) # Convert the ID before sending to the server
+                        except ValueError:
+                            print("Message ID must be an integer.")
+                            continue
+
+                        request = {
+                            "type": "groupmessage",
+                            "group": group_key(parts[1]),
+                            "id": message_id
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
                     # Display supported commands if the input does not match
                     else:
-                        print("Commands: %join, %leave, %users,"
-                              " %post, %message <id>, %exit")
+                        print(COMMANDS)
 
             except (KeyboardInterrupt, EOFError): # Handle Ctrl+C or the end of input
                 print("\nExiting...")
