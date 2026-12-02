@@ -10,6 +10,33 @@ users_lock = threading.Lock() # User list lock
 messages = {} # Holds messages that were posted to the board
 messages_lock = threading.Lock() # Lock for stored messages and the message ID tracker
 next_message_id = 1 # Message id tracker gets incremented as messages are posted
+groups = { # The five private groups, each with its own member list
+    group_id: {
+        "name": name,
+        "members": {} # Maps usernames in this group to their client socket and send lock
+    }
+    for group_id, name in enumerate(
+        ["General", "Sports", "Music", "Movies", "Gaming"],
+        start=1 # Group IDs start at 1
+    )
+}
+groups_lock = threading.Lock() # Lock for group member lists
+group_list = [ # Group IDs and names that get sent to clients
+    {"id": group_id, "name": group["name"]}
+    for group_id, group in groups.items()
+]
+
+# Finds a group by its ID or its name (any capitalization). Returns the group ID, or None if no group matches
+def find_group(group_key):
+    if type(group_key) is int and group_key in groups: # Exact int check so True isn't treated as group 1
+        return group_key
+
+    if isinstance(group_key, str):
+        for group_id, group in groups.items():
+            if group["name"].lower() == group_key.strip().lower():
+                return group_id
+
+    return None
 
 # Main function for sending messages. Requires the socket of the client that is receiving the message,
 # the message itself, and that client's send lock
@@ -20,10 +47,11 @@ def send_message(client_socket, message, send_lock):
     with send_lock:
         client_socket.sendall(outgoing.encode("utf-8")) # Send out the message
 
-# Broadcast functionality sends to users on the board, can exclude one socket
-def broadcast(message, exclude_socket=None):
-    with users_lock: # Grab the user lock
-        recipients = list(users.values()) # Copy current recipients before releasing the lock
+# Broadcast functionality sends to users on the board unless recipients are given, can exclude one socket
+def broadcast(message, exclude_socket=None, recipients=None):
+    if recipients is None:
+        with users_lock: # Grab the user lock
+            recipients = list(users.values()) # Copy current recipients before releasing the lock
 
     for recipient in recipients:
         # Exclusion check
@@ -210,6 +238,85 @@ def handle_client(client_socket, address):
                                     "users": current_users
                                 }
 
+                        # Groups functionality returns the IDs and names of all groups
+                        elif request.get("type") == "groups":
+                            response = {
+                                "type": "groups",
+                                "groups": group_list
+                            }
+
+                        # Group join functionality adds the user to a group picked by ID or name
+                        elif request.get("type") == "groupjoin":
+                            group_id = find_group(request.get("group")) # None if the group doesn't exist
+
+                            if username is None: # Must be on the board to join a group
+                                response = {
+                                    "type": "error",
+                                    "message": "Join the board first."
+                                }
+
+                            elif group_id is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Group not found."
+                                }
+
+                            else:
+                                with groups_lock: # Keep the membership check and add together so it can't be interrupted
+                                    members = groups[group_id]["members"]
+
+                                    if username in members: # Client already in this group
+                                        response = {
+                                            "type": "error",
+                                            "message": "You are already in that group."
+                                        }
+                                    else:
+                                        existing_members = list(members.keys()) # Get members who joined earlier
+                                        group_recipients = list(members.values()) # Copy who to notify before releasing the lock
+                                        # Add client to the group
+                                        members[username] = {
+                                            "socket": client_socket,
+                                            "send_lock": send_lock
+                                        }
+                                        response = {
+                                            "type": "ok",
+                                            "action": "groupjoin",
+                                            "group": group_id,
+                                            "message": f"Joined group {groups[group_id]['name']}."
+                                        }
+
+                        # Group users functionality returns the members of a group the user is in
+                        elif request.get("type") == "groupusers":
+                            group_id = find_group(request.get("group")) # None if the group doesn't exist
+
+                            if username is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Join the board first."
+                                }
+
+                            elif group_id is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Group not found."
+                                }
+
+                            else:
+                                with groups_lock:
+                                    group_members = list(groups[group_id]["members"].keys()) # Copy names while holding the lock
+
+                                if username not in group_members: # Only members can see who is in a group
+                                    response = {
+                                        "type": "error",
+                                        "message": "You are not in that group."
+                                    }
+                                else:
+                                    response = {
+                                        "type": "users",
+                                        "group": group_id,
+                                        "users": group_members
+                                    }
+
                         # Ping confirms the server received a request
                         elif request.get("type") == "ping":
                             response = {
@@ -279,6 +386,16 @@ def handle_client(client_socket, address):
                             send_lock
                         )
 
+                        # Send the groups that can be joined
+                        send_message(
+                            client_socket,
+                            {
+                                "type": "groups",
+                                "groups": group_list
+                            },
+                            send_lock
+                        )
+
                         broadcast(
                             {
                                 "type": "user_joined",
@@ -300,6 +417,39 @@ def handle_client(client_socket, address):
                                 "subject": posted_message["subject"]
                             },
                             exclude_socket=client_socket
+                        )
+                    # Successful group join sends the group's member list and recent posts, and notifies only that group
+                    elif (
+                            response.get("type") == "ok"
+                            and response.get("action") == "groupjoin"
+                    ):
+                        send_message(
+                            client_socket,
+                            {
+                                "type": "users",
+                                "group": group_id,
+                                "users": existing_members
+                            },
+                            send_lock
+                        )
+
+                        send_message(
+                            client_socket,
+                            {
+                                "type": "history",
+                                "group": group_id,
+                                "messages": []
+                            },
+                            send_lock
+                        )
+
+                        broadcast(
+                            {
+                                "type": "user_joined",
+                                "group": group_id,
+                                "username": username
+                            },
+                            recipients=group_recipients
                         )
                     # Successful leave notifies remaining users
                     elif (
