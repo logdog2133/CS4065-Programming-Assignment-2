@@ -301,6 +301,46 @@ def handle_client(client_socket, address):
                                             "group": group_id,
                                             "message": f"Joined group {groups[group_id]['name']}."
                                         }
+                        
+                        # Group leave functionality removed the user from a group picked by id or name
+                        elif request.get("type") == "groupleave":
+                            group_id = find_group(request.get("group"))
+
+                            if username is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Join the board first."
+                                }
+
+                            elif group_id is None:
+                                response = {
+                                    "type": "error",
+                                    "message": "Group not found."
+                                }
+
+                            else:
+                                with groups_lock:
+                                    members = groups[group_id]["members"]
+
+                                    if username not in members:
+                                        response = {
+                                            "type": "error",
+                                            "message": "You are not in that group."
+                                        }
+                                    else:
+                                        # Remove the user from the group
+                                        left_username = username
+                                        members.pop(username)
+
+                                        # Copy remaining members for notifications
+                                        group_recipients = list(members.values())
+
+                                        response = {
+                                            "type": "ok",
+                                            "action": "groupleave",
+                                            "group": group_id,
+                                            "message": f"Left group {groups[group_id]['name']}"
+                                        }
 
                         # Group users functionality returns the members of a group the user is in
                         elif request.get("type") == "groupusers":
@@ -401,7 +441,7 @@ def handle_client(client_socket, address):
                         # Group message functionality retrieves a post from one group's board using its ID
                         elif request.get("type") == "groupmessage":
                             group_id = find_group(request.get("group")) # None if the group doesn't exist
-                            message_id = request.get("id")
+                            message_id = request.get("message_id")
 
                             if username is None:
                                 response = {
@@ -604,6 +644,20 @@ def handle_client(client_socket, address):
                                 "username": left_username
                             },
                             exclude_socket=client_socket
+                        )
+
+                    # Successful group leave notifies remaining group members
+                    elif(
+                        response.get("type") == "ok"
+                        and response.get("action") == "groupleave"
+                    ):
+                        broadcast(
+                            {
+                                "type": "group_user_left",
+                                "group": group_id,
+                                "username": left_username
+                            },
+                            recipients = group_recipients
                         )
 
     finally:

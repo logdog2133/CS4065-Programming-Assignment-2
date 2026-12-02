@@ -24,9 +24,19 @@ def receive_messages(reader):
             elif response_type == "user_left":
                 print(f"\n{response['username']} left the board.")
 
+            elif response_type == "group_user_left":
+                print(f"\n{response['username']} left group {response['group']}")
+
             elif response_type == "users":
                 names = ", ".join(response["users"]) # Separate usernames with commas
                 print(f"\nUsers: {names or '(none)'}")
+
+            # Print groups when you join the server
+            elif response_type == "groups":
+                print("\nAvailable Groups:")
+
+                for group in response["groups"]:
+                    print(f"{group['id']}. {group['name']}")
 
             # New post notifications show summary without message body
             elif response_type == "new_post":
@@ -221,6 +231,96 @@ def main():
                             "username": username
                         }
 
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Groups command to display available groups
+                    elif command == "%groups":
+                        request = {"type": "groups"}
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Functionality to join a group
+                    elif command.startswith("%groupjoin"):
+                        parts = command.split()
+
+                        if len(parts) != 2:
+                            print("Usage: %groupjoin <group_id>")
+                            continue
+                        
+                        request = {
+                            "type": "groupjoin",
+                            "group": int(parts[1])
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+
+                    # Shows users in a group
+                    elif command.startswith("%groupusers"):
+                        parts = command.split()
+
+                        if len(parts) != 2:
+                            print("Usage: %groupusers <group_id>")
+                            continue
+                        
+                        request = {
+                            "type": "groupusers",
+                            "group": int(parts[1])
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Allow user to post to a group
+                    elif command.startswith("%grouppost"):
+                        parts = command.split()
+
+                        if len(parts) < 4:
+                            print("Usage: %grouppost <group_id> <subject> <body>")
+                            continue
+
+                        request = {
+                            "type": "grouppost",
+                            "group": int(parts[1]),
+                            "subject": parts[2],
+                            "body": " ".join(parts[3:])
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # View the group message
+                    elif command.startswith("%groupmessage"):
+                        parts = command.split()
+
+                        if len(parts) != 3:
+                            print("Usage: %groupmessage <group_id> <message_id>")
+                            continue
+
+                        request = {
+                            "type": "groupmessage",
+                            "group": int(parts[1]),
+                            "message_id": int(parts[2])
+                        }
+
+                        outgoing = json.dumps(request) + "\n"
+                        client_socket.sendall(outgoing.encode("utf-8"))
+
+                    # Functionality to leave a group
+                    elif command.startswith("%groupleave"):
+                        parts = command.split()
+
+                        if len(parts) != 2:
+                            print("Usage: %groupleave <group_id>")
+                            continue
+
+                        request = {
+                            "type": "groupleave",
+                            "group": int(parts[1])
+                        }
+                        
                         outgoing = json.dumps(request) + "\n"
                         client_socket.sendall(outgoing.encode("utf-8"))
 
