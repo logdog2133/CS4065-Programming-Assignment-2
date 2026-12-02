@@ -206,7 +206,7 @@ class ServerTest(unittest.TestCase):
     def test_group_requests_need_board_join(self):
         client = self.connect()
 
-        for kind in ["groupjoin", "groupusers", "grouppost", "groupmessage"]:
+        for kind in ["groupjoin", "groupusers", "grouppost", "groupmessage", "groupleave"]:
             self.assertEqual(
                 self.request(client, {"type": kind, "group": 1}),
                 {"type": "error", "message": "Join the board first."}
@@ -216,7 +216,7 @@ class ServerTest(unittest.TestCase):
         alice, _ = self.join("alice")
 
         for group in [0, 6, "nope", None, True, []]:
-            for kind in ["groupjoin", "groupusers", "grouppost", "groupmessage"]:
+            for kind in ["groupjoin", "groupusers", "grouppost", "groupmessage", "groupleave"]:
                 self.assertEqual(
                     self.request(alice, {"type": kind, "group": group}),
                     {"type": "error", "message": "Group not found."}
@@ -349,6 +349,140 @@ class ServerTest(unittest.TestCase):
                 self.request(alice, {"type": "groupmessage", "group": 1, "id": message_id}),
                 {"type": "error", "message": "Message not found."}
             )
+
+    def test_groupleave_replies_ok(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 2)
+
+        self.assertEqual(
+            self.request(alice, {"type": "groupleave", "group": "sports"}),
+            {"type": "ok", "action": "groupleave", "group": 2, "message": "Left group Sports."}
+        )
+
+    def test_groupleave_notifies_only_remaining_members(self):
+        alice, _ = self.join("alice")
+        carol, _ = self.join("carol")
+        dave, _ = self.join("dave")
+        bob, _ = self.join("bob")
+        self.groupjoin(alice, 1)
+        self.groupjoin(bob, 1)
+        self.groupjoin(carol, 2)
+        for client in (alice, carol, dave):
+            self.pending(client)
+
+        self.request(bob, {"type": "groupleave", "group": 1})
+
+        self.assertEqual(self.pending(bob), [])
+        self.assertEqual(self.pending(alice), [{"type": "user_left", "group": 1, "username": "bob"}])
+        self.assertEqual(self.pending(carol), [])
+        self.assertEqual(self.pending(dave), [])
+
+    def test_groupleave_stops_group_posts(self):
+        alice, _ = self.join("alice")
+        bob, _ = self.join("bob")
+        self.groupjoin(alice, 1)
+        self.groupjoin(bob, 1)
+        self.request(bob, {"type": "groupleave", "group": 1})
+        self.pending(alice)
+
+        self.grouppost(alice, 1, "after bob left")
+
+        self.assertEqual(self.pending(alice), [])
+        self.assertEqual(self.pending(bob), [])
+
+    def test_groupleave_keeps_other_groups_and_connection(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.groupjoin(alice, 3)
+
+        self.request(alice, {"type": "groupleave", "group": 1})
+
+        self.assertEqual(self.request(alice, {"type": "groupusers", "group": 3})["users"], ["alice"])
+        self.assertEqual(
+            self.request(alice, {"type": "groupusers", "group": 1}),
+            {"type": "error", "message": "You are not in that group."}
+        )
+        self.assertEqual(self.request(alice, {"type": "users"}), {"type": "users", "users": ["alice"]})
+
+    def test_can_rejoin_group_after_groupleave(self):
+        alice, _ = self.join("alice")
+        self.groupjoin(alice, 1)
+        self.request(alice, {"type": "groupleave", "group": 1})
+
+        joined, _, _ = self.groupjoin(alice, 1)
+
+        self.assertEqual(joined["action"], "groupjoin")
+
+    def test_groupleave_needs_membership(self):
+        alice, _ = self.join("alice")
+
+        self.assertEqual(
+            self.request(alice, {"type": "groupleave", "group": 1}),
+            {"type": "error", "message": "You are not in that group."}
+        )
+
+    def test_disconnect_leaves_every_group(self):
+        alice, _ = self.join("alice")
+        carol, _ = self.join("carol")
+        dave, _ = self.join("dave")
+        bob, _ = self.join("bob")
+        self.groupjoin(alice, 1)
+        self.groupjoin(carol, 2)
+        self.groupjoin(bob, 1)
+        self.groupjoin(bob, 2)
+        for client in (alice, carol, dave):
+            self.pending(client)
+
+        bob.close()
+
+        public_left = {"type": "user_left", "username": "bob"}
+        self.assertEqual(
+            [self.receive(alice), self.receive(alice)],
+            [{"type": "user_left", "group": 1, "username": "bob"}, public_left]
+        )
+        self.assertEqual(
+            [self.receive(carol), self.receive(carol)],
+            [{"type": "user_left", "group": 2, "username": "bob"}, public_left]
+        )
+        self.assertEqual(self.receive(dave), public_left)
+        for client in (alice, carol, dave):
+            self.assertEqual(self.pending(client), [])
+
+    def test_public_leave_leaves_every_group(self):
+        alice, _ = self.join("alice")
+        carol, _ = self.join("carol")
+        bob, _ = self.join("bob")
+        self.groupjoin(alice, 1)
+        self.groupjoin(bob, 1)
+        for client in (alice, carol):
+            self.pending(client)
+
+        self.assertEqual(self.request(bob, {"type": "leave"})["action"], "leave")
+
+        self.assertEqual(self.pending(bob), [])
+        public_left = {"type": "user_left", "username": "bob"}
+        self.assertEqual(self.pending(alice), [{"type": "user_left", "group": 1, "username": "bob"}, public_left])
+        self.assertEqual(self.pending(carol), [public_left])
+        self.assertEqual(self.request(alice, {"type": "groupusers", "group": 1})["users"], ["alice"])
+
+    def test_reused_name_after_disconnect_is_not_a_member(self):
+        alice, _ = self.join("alice")
+        bob, _ = self.join("bob")
+        self.pending(alice)
+        self.groupjoin(alice, 2)
+        self.grouppost(alice, 2, "private")
+
+        alice.close()
+        self.assertEqual(self.receive(bob), {"type": "user_left", "username": "alice"}) # Old connection fully cleaned up
+        new_alice, _ = self.join("alice")
+
+        for message in [
+            {"type": "groupmessage", "group": 2, "id": 1},
+            {"type": "grouppost", "group": 2, "subject": "hi", "body": "hi"}
+        ]:
+            self.assertEqual(self.request(new_alice, message), {"type": "error", "message": "You are not in that group."})
+        joined, _, _ = self.groupjoin(new_alice, 2)
+        self.assertEqual(joined["action"], "groupjoin")
 
 
 if __name__ == "__main__":
