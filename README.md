@@ -1,19 +1,19 @@
 Logan Doyle, Pratham Prabhu, Joey Grace
 
-#CS4065-Programming-Assignment-2
+CS4065-Programming-Assignment-2
 
-##Installation and Requirements:
+Installation and Requirements:
 This project uses Python 3 and the built-in libraries.
 No additional packages or installations are required.
 
-##Running the server:
+Running the server:
 1. Open a terminal in the project directory
 2. Run the following command:
 python server.py
 3. The server will start listening for client connections at the default address of 127.0.0.1 on port 5000.
 Keep the server running while clients are connected.
 
-##Running the client:
+Running the client:
 1. Open a separate terminal in the project directory.
 2. Run the following command:
 python client.py
@@ -22,7 +22,7 @@ python client.py
 To connect multiple clients, open a separate terminal and run python client.py again.
 Each client needs a unique username
 
-###Available Commands:
+Available Commands:
 %join Joins the public board
 %leave Leaves the public board
 %users Displays public board members
@@ -30,7 +30,7 @@ $post Create a public post
 %message <id> REtrieve a public message
 %exit Disconnect from the server
 
-###Private Group Commands:
+Private Group Commands:
 %groups Displays available groups
 %groupjoin <group> Join a group using the group ID
 %groupusers <group> Displays members of a group
@@ -44,7 +44,7 @@ Groups can be identified using the ID or name
 The %leave command removes the user from the public board but keeps the connection open; the user can rejoin using %join.
 %exit command disconnects the client from the server
 
-##Major Issues Encountered
+Major Issues Encountered
 - One simple but troublesome issue we encountered with our project came from our choice to use JSON. Coordination of formatting was one of the most important parts of the project, and also one of the leading causes of errors. For example, we accidentally swapped "id" for "message_id" in a new method, so it failed. This helped us understand the importance of tracking important guidelines and changes between all group members.
 - Another issue that we ran into was group membership cleanup when a user exits the server. The main issue we were facing was that a new client with the same name as an old, disconnected client would inherit that previous client's group memberships. We had to make sure that the user was removed from all groups BEFORE we released that username again; otherwise, the username would not be in the list of users and therefore could not be removed from the groups. After some testing, this implementation worked as expected and cleaned up memberships upon leaving.
 - Handling simultaneous socket communications was a difficult challenge to get implemented. We had to use newline characters to mark the end of a message object, paired with client specific send locks to prevent data from being mixed when being sent out. We used separate threads for each TCP connection so the server could accept new clients while responding to current ones. We had to add locks around the user list, group memberships, and stored messages since they were shared by the threads. This prevented issues such as messages getting the same id. The receiving side goes line by line one at a time so the newline ending the JSON object was the easiest way to keep objects together.
