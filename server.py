@@ -3,28 +3,34 @@ import socket
 import threading
 from datetime import datetime, timezone
 
-HOST = "127.0.0.1"
-PORT = 5000
-users = {}  # Maps active usernames to their client socket
-users_lock = threading.Lock()
-messages = {}
-messages_lock = threading.Lock()
-next_message_id = 1
+HOST = "127.0.0.1" # Default host address
+PORT = 5000 # Default port for client connections
+users = {}  # Maps active usernames to their client socket and send lock
+users_lock = threading.Lock() # User list lock
+messages = {} # Holds messages that were posted to the board
+messages_lock = threading.Lock() # Lock for stored messages and the message ID tracker
+next_message_id = 1 # Message id tracker gets incremented as messages are posted
 
+# Main function for sending messages. Requires the socket of the client that is receiving the message,
+# the message itself, and that client's send lock
 def send_message(client_socket, message, send_lock):
-    outgoing = json.dumps(message) + "\n"
+    outgoing = json.dumps(message) + "\n" # Convert to json with newline marking the end of the message
 
+    # Grab the lock so threads do not send overlapping data to this client
     with send_lock:
-        client_socket.sendall(outgoing.encode("utf-8"))
+        client_socket.sendall(outgoing.encode("utf-8")) # Send out the message
 
+# Broadcast functionality sends to users on the board, can exclude one socket
 def broadcast(message, exclude_socket=None):
-    with users_lock:
-        recipients = list(users.values())
+    with users_lock: # Grab the user lock
+        recipients = list(users.values()) # Copy current recipients before releasing the lock
 
     for recipient in recipients:
+        # Exclusion check
         if recipient["socket"] is exclude_socket:
             continue
 
+        # Try sending the message to recipients
         try:
             send_message(
                 recipient["socket"],
@@ -35,42 +41,48 @@ def broadcast(message, exclude_socket=None):
             # Client thread handles disconnect cleanup
             continue
 
+# Client handling. Needs the socket of the connected client and its address
 def handle_client(client_socket, address):
-    global next_message_id
-    print(f"Client connected: {address}")
-    username = None
-    send_lock = threading.Lock()
+    global next_message_id # Use the shared message ID tracker when assigning new IDs
+    print(f"Client connected: {address}") # Connection confirmation
+    username = None # Initial val gets updated when the server accepts a username
+    send_lock = threading.Lock() # Set the lock for sending messages to this client
 
     try:
+        # Close socket and reader when client handling finishes
         with client_socket:
             with client_socket.makefile("r", encoding="utf-8") as reader:
-                for line in reader:
+                for line in reader: # Read requests until the client disconnects
                     try:
-                        request = json.loads(line)
+                        request = json.loads(line) # Convert json string to a Python object
                     except json.JSONDecodeError:
+                        # Reject requests that are invalid json
                         response = {
                             "type": "error",
                             "message": "Invalid JSON."
                         }
                     else:
+                        # Requests must be objects so fields can be accessed by name
                         if not isinstance(request, dict):
                             response = {
                                 "type": "error",
                                 "message": "Request must be a JSON object."
                             }
 
+                        # Join functionality gets the requested username and checks if it's available
                         elif request.get("type") == "join":
                             proposed_name = request.get("username")
 
-                            if username is not None:
+                            if username is not None: # Client already on the board
                                 response = {
                                     "type": "error",
                                     "message": "You have already joined."
                                 }
 
+                            # Username must be a string with something besides spaces
                             elif (
-                                not isinstance(proposed_name, str)
-                                or not proposed_name.strip()
+                                    not isinstance(proposed_name, str)
+                                    or not proposed_name.strip()
                             ):
                                 response = {
                                     "type": "error",
@@ -78,18 +90,19 @@ def handle_client(client_socket, address):
                                 }
 
                             else:
-                                proposed_name = proposed_name.strip()
+                                proposed_name = proposed_name.strip() # Remove surrounding spaces from the username
 
-                                with users_lock:
+                                with users_lock: # Keep the username check and registration together so it can't be interrupted
                                     if proposed_name in users:
                                         response = {
                                             "type": "error",
                                             "message": "Username already in use."
                                         }
                                     else:
-                                        existing_users = list(users.keys())
+                                        existing_users = list(users.keys()) # Get users who already joined
 
                                         with messages_lock:
+                                            # Get the last two post summaries
                                             recent_messages = [
                                                 {
                                                     "id": message["id"],
@@ -100,7 +113,8 @@ def handle_client(client_socket, address):
                                                 for message in list(messages.values())[-2:]
                                             ]
 
-                                            username = proposed_name
+                                            username = proposed_name # Accept the username
+                                            # Add client to the board
                                             users[username] = {
                                                 "socket": client_socket,
                                                 "send_lock": send_lock
@@ -111,6 +125,7 @@ def handle_client(client_socket, address):
                                             "message": f"Joined as {username}."
                                         }
 
+                        # Leave functionality removes the user from the board but keeps them connected to the server
                         elif request.get("type") == "leave":
                             if username is None:
                                 response = {
@@ -118,12 +133,12 @@ def handle_client(client_socket, address):
                                     "message": "You are not on the board."
                                 }
                             else:
-                                left_username = username
+                                left_username = username # Save the name for the leave notification
 
                                 with users_lock:
-                                    users.pop(left_username, None)
+                                    users.pop(left_username, None) # Remove the user from future broadcasts/active lists
 
-                                username = None
+                                username = None # Allows the connection to join again
 
                                 response = {
                                     "type": "ok",
@@ -131,16 +146,18 @@ def handle_client(client_socket, address):
                                     "message": "Left the public board. Use %join to rejoin."
                                 }
 
+                        # Post functionality gets the subject and body from the request
                         elif request.get("type") == "post":
                             subject = request.get("subject")
                             body = request.get("body")
 
-                            if username is None:
+                            if username is None: # Must be on the board to post
                                 response = {
                                     "type": "error",
                                     "message": "Join the board first."
                                 }
 
+                            # Subject and body must both be strings and not empty
                             elif (
                                     not isinstance(subject, str)
                                     or not subject.strip()
@@ -153,10 +170,11 @@ def handle_client(client_socket, address):
                                 }
 
                             else:
-                                with messages_lock:
+                                with messages_lock: # Grab the message lock before assigning an ID and storing the post
                                     message_id = next_message_id
-                                    next_message_id += 1
+                                    next_message_id += 1 # Set next ID for a future post
 
+                                    # Store sender, post date in UTC, subject, and body
                                     posted_message = {
                                         "id": message_id,
                                         "sender": username,
@@ -167,7 +185,7 @@ def handle_client(client_socket, address):
                                         "body": body
                                     }
 
-                                    messages[message_id] = posted_message
+                                    messages[message_id] = posted_message # Save post under its ID
 
                                 response = {
                                     "type": "ok",
@@ -176,6 +194,7 @@ def handle_client(client_socket, address):
                                     "message": f"Posted message {message_id}."
                                 }
 
+                        # Users functionality returns current board members
                         elif request.get("type") == "users":
                             if username is None:
                                 response = {
@@ -184,19 +203,21 @@ def handle_client(client_socket, address):
                                 }
                             else:
                                 with users_lock:
-                                    current_users = list(users.keys())
+                                    current_users = list(users.keys()) # Copy names while holding the lock
 
                                 response = {
                                     "type": "users",
                                     "users": current_users
                                 }
 
+                        # Ping confirms the server received a request
                         elif request.get("type") == "ping":
                             response = {
                                 "type": "ok",
                                 "action": "ping",
                                 "message": "Server received your request."
                             }
+                        # Message functionality retrieves a post using its ID
                         elif request.get("type") == "message":
                             message_id = request.get("id")
 
@@ -206,6 +227,7 @@ def handle_client(client_socket, address):
                                     "message": "Join the board first."
                                 }
 
+                            # Require a positive integer
                             elif type(message_id) is not int or message_id < 1:
                                 response = {
                                     "type": "error",
@@ -214,7 +236,7 @@ def handle_client(client_socket, address):
 
                             else:
                                 with messages_lock:
-                                    stored_message = messages.get(message_id)
+                                    stored_message = messages.get(message_id) # Look up requested post
 
                                 if stored_message is None:
                                     response = {
@@ -222,17 +244,19 @@ def handle_client(client_socket, address):
                                         "message": "Message not found."
                                     }
                                 else:
-                                    response = dict(stored_message)
+                                    response = dict(stored_message) # Copy the post so the stored version isn't changed
                                     response["type"] = "message"
 
+                        # Request type didn't match supported commands
                         else:
                             response = {
                                 "type": "error",
                                 "message": "Unknown request type."
                             }
 
-                    send_message(client_socket, response, send_lock)
+                    send_message(client_socket, response, send_lock) # Send result back to the requesting client
 
+                    # Successful join also sends the user list, recent posts, and a notification to other active users
                     if (
                             response.get("type") == "ok"
                             and response.get("action") == "join"
@@ -262,6 +286,7 @@ def handle_client(client_socket, address):
                             },
                             exclude_socket=client_socket
                         )
+                    # A successful post sends its summary to others on the board
                     elif (
                             response.get("type") == "ok"
                             and response.get("action") == "post"
@@ -276,6 +301,7 @@ def handle_client(client_socket, address):
                             },
                             exclude_socket=client_socket
                         )
+                    # Successful leave notifies remaining users
                     elif (
                             response.get("type") == "ok"
                             and response.get("action") == "leave"
@@ -291,8 +317,9 @@ def handle_client(client_socket, address):
     finally:
         if username is not None:
             with users_lock:
-                users.pop(username, None)
+                users.pop(username, None) # Release the username if the client was still active on the board
 
+            # Notify other users that this client disconnected
             broadcast(
                 {
                     "type": "user_left",
@@ -304,6 +331,7 @@ def handle_client(client_socket, address):
             print(f"Username released: {username}")
 
         print(f"Client disconnected: {address}")
+# Run client handling and report connection or text decoding errors
 def serve_client(client_socket, address):
     try:
         handle_client(client_socket, address)
@@ -311,21 +339,22 @@ def serve_client(client_socket, address):
         print(f"Connection ended for {address}: {error}")
 
 def main():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
-        server_socket.bind((HOST, PORT))
-        server_socket.listen()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket: # IPv4 TCP socket
+        server_socket.bind((HOST, PORT)) # Set the address and port for incoming connections
+        server_socket.listen() # Start listening for clients
 
         print(f"Server listening on {HOST}:{PORT}")
 
         while True:
-            client_socket, address = server_socket.accept()
+            client_socket, address = server_socket.accept() # Wait for next client connection
 
+            # Give each client its own thread so the server can handle multiple clients
             client_thread = threading.Thread(
                 target=serve_client,
                 args=(client_socket, address),
-                daemon=True
+                daemon=True # Client threads don't keep the process running after the main thread ends
             )
-            client_thread.start()
+            client_thread.start() # Start handling this client and accepting other connections
 
-if __name__ == "__main__":
+if __name__ == "__main__": 
     main()
