@@ -39,10 +39,10 @@ Each client needs a unique username
 - %groupleave <group> Leaves a group
 
 
-Post and group post will prompt the user to enter a subject and message body separately
-Groups can be identified using the ID or name
-The %leave command removes the user from the public board but keeps the connection open; the user can rejoin using %join.
-%exit command disconnects the client from the server
+Post and group post will prompt the user to enter a subject and message body separately.<br/>
+Groups can be identified using the ID or name.<br/>
+The %leave command removes the user from the public board but keeps the connection open; the user can rejoin using %join.<br/>
+%exit command disconnects the client from the server.<br/>
 
 ## Major Issues Encountered
 - One simple but troublesome issue we encountered with our project came from our choice to use JSON. Coordination of formatting was one of the most important parts of the project, and also one of the leading causes of errors. For example, we accidentally swapped "id" for "message_id" in a new method, so it failed. This helped us understand the importance of tracking important guidelines and changes between all group members.
