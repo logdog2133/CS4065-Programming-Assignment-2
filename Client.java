@@ -10,7 +10,7 @@ import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
-// Console client for the Python bulletin board server. Requires JDK 17 or newer.
+// Console client for the Python bulletin board server. Requires JDK 17 or newer
 public final class Client {
     private static final String HOST = "127.0.0.1";
     private static final int PORT = 5000;
@@ -33,7 +33,7 @@ public final class Client {
     private Boolean joinResult;
     private ServerConnection connection;
 
-    // Only the main thread updates client state; worker threads supply events.
+    // Only main thread updates client state; worker threads supply events
     private void processEvent() throws InterruptedException {
         Object event = events.take();
         if (event instanceof InputLine input) {
@@ -82,12 +82,12 @@ public final class Client {
                     events.add(new InputLine(line));
                 }
             } catch (IOException error) {
-                // Treat a closed console like EOF and let the main thread clean up.
+                // Closed console handled same as EOF. Main thread cleans up
             } finally {
                 events.add(InputEnd.INSTANCE);
             }
         }, "console-input");
-        input.setDaemon(true); // A blocked terminal read must not prevent disconnecting.
+        input.setDaemon(true); // Blocked terminal read shouldn't prevent disconnecting
         input.start();
     }
 
@@ -129,7 +129,7 @@ public final class Client {
                 return id;
             }
         } catch (NumberFormatException error) {
-            // Share the same validation message for all invalid IDs.
+            // Share same validation message for every invalid ID
         }
         System.out.println("Message ID must be a positive integer.");
         return null;
@@ -151,7 +151,7 @@ public final class Client {
             joinResult = null;
             connection.sendRequest(request);
             while (running && joinResult == null) {
-                processEvent(); // Show notifications without mistaking them for the join reply.
+                processEvent(); // Show notifications without mistaking for the join reply
             }
             awaitingJoin = false;
             if (Boolean.TRUE.equals(joinResult)) {
