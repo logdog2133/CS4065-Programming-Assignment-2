@@ -6,21 +6,44 @@ Logan Doyle, Pratham Prabhu, Joey Grace
 This project uses Python 3 and the built-in libraries.
 No additional packages or installations are required.
 
-## Running the server:
+## Running the Python server:
 1. Open a terminal in the project directory
 2. Run the following command:
 python server.py
 3. The server will start listening for client connections at the default address of 127.0.0.1 on port 5000.
 Keep the server running while clients are connected.
 
-## Running the client:
-1. Open a separate terminal in the project directory.
-2. Run the following command:
-python client.py
-3. Enter the server address and port when prompted. (Press Enter to use the default values 127.0.0.1 and 5000)
-4. Enter a username to join the public bulletin board.
-To connect multiple clients, open a separate terminal and run python client.py again.
-Each client needs a unique username
+## Building and running the Java client
+
+### Linux/macOS
+
+From the project directory:
+
+```sh
+make
+make run
+```
+
+The first build downloads Gson to `lib/` and compiles the three Java source files
+into `build/`. Start `make run` in a separate terminal for each client.
+
+### Windows PowerShell
+
+From the project directory:
+
+```powershell
+New-Item -ItemType Directory -Force lib, build
+curl.exe --fail --location https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar --output lib/gson-2.11.0.jar
+javac --release 17 -encoding UTF-8 -cp "lib/gson-2.11.0.jar" -d build Client.java ServerConnection.java ResponseHandler.java
+java "-Dfile.encoding=UTF-8" -cp "build;lib/gson-2.11.0.jar" Client
+```
+
+Run the final command in another terminal to open another client. On Linux/macOS,
+the manual Java command uses `:` instead of `;` between classpath entries.
+
+Enter the server address and port when prompted; press Enter to use
+`127.0.0.1:5000`. Enter a unique username to join. If the username is taken,
+the client lets you try another one without reconnecting.
 
 ### Available Commands:
 - %join Joins the public board
