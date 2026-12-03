@@ -1,5 +1,6 @@
 import json
 import os
+import select
 import socket
 import sys
 import threading
@@ -20,9 +21,17 @@ gui_port = GUI_PORT # Port the page is served on, used to check where requests c
 server_connection = None # TCP socket connected to the bulletin board server, None when not connected
 server_lock = threading.Lock() # Lock for the server connection
 server_send_lock = threading.Lock() # Keeps two requests from mixing on the server connection
-event_streams = [] # Browser connection that receives server messages as events (only the newest page)
+event_streams = [] # Browser connection that receives server messages as events (one page at a time)
 streams_lock = threading.Lock() # Lock for the event stream list
 push_lock = threading.Lock() # Keeps two events from mixing on a browser connection
+
+# Checks whether a browser closed an event stream. Pages never send on it, so readable with no data means closed
+def stream_closed(stream):
+    try:
+        readable, _, _ = select.select([stream], [], [], 0)
+        return bool(readable) and stream.recv(1, socket.MSG_PEEK) == b""
+    except OSError:
+        return True
 
 # Sends one message to every open browser page as a server-sent event
 def push_event(message):
@@ -208,23 +217,31 @@ def handle_browser(browser_socket):
                 send_response(browser_socket, "200 OK", content_type, page_file.read())
 
         # Event stream stays open and receives every server message as it arrives
-        elif method == "GET" and path == "/events":
+        elif method == "GET" and path in ("/events", "/events/here"):
             browser_socket.settimeout(None) # Event streams stay open with nothing to read
-            disconnect_from_server() # The new page starts without a session, so the old user leaves the board
+            stream_headers = (
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: text/event-stream\r\n"
+                b"Cache-Control: no-store\r\n\r\n"
+            )
 
-            # One helper is one user, so a newly opened page takes over from any older page
-            push_event({"type": "bridge_taken_over"})
+            with streams_lock:
+                open_pages = [stream for stream in event_streams if not stream_closed(stream)]
+
+            # One helper is one user, so a second page is told instead of taking over (/events/here moves it on purpose)
+            if open_pages and path == "/events":
+                browser_socket.sendall(stream_headers + b'data: {"type": "bridge_busy"}\n\n')
+                return
+
+            disconnect_from_server() # The new page starts without a session, so any old user leaves the board
+            push_event({"type": "bridge_taken_over"}) # Tells the old page, if it is still open
 
             with push_lock: # No event can reach the new page before its headers
                 with streams_lock:
                     old_streams = list(event_streams)
                     event_streams[:] = [browser_socket]
 
-                browser_socket.sendall(
-                    b"HTTP/1.1 200 OK\r\n"
-                    b"Content-Type: text/event-stream\r\n"
-                    b"Cache-Control: no-store\r\n\r\n"
-                )
+                browser_socket.sendall(stream_headers)
 
             for old_stream in old_streams:
                 old_stream.close()

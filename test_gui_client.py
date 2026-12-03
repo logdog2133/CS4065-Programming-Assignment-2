@@ -182,24 +182,36 @@ class GuiClientTest(unittest.TestCase):
 
         self.assertEqual(self.next_event(events), {"type": "bridge_disconnected"})
 
-    def test_new_page_takes_over_from_old_page(self):
-        old_events = self.open_events()
+    def test_second_page_is_told_the_app_is_open(self):
+        self.open_events()
         browser_socket = self.open_request("GET", "/events")
+        second_events = browser_socket.makefile("r", encoding="utf-8")
+
+        self.assertEqual(self.next_event(second_events), {"type": "bridge_busy"})
+        self.assertEqual(second_events.read(), "\n") # Then the second page's stream is closed
+        self.assertEqual(len(gui_client.event_streams), 1) # First page keeps the app
+
+    def test_use_it_here_moves_the_app(self):
+        old_events = self.open_events()
+        browser_socket = self.open_request("GET", "/events/here")
         browser_socket.makefile("r", encoding="utf-8").readline() # Wait for the new stream's reply
 
         self.assertEqual(self.next_event(old_events), {"type": "bridge_taken_over"})
         self.assertEqual(old_events.read(), "\n") # Only the event's blank line is left, then the stream is closed
         self.assertEqual(len(gui_client.event_streams), 1)
 
-    def test_new_page_ends_the_old_session(self):
+    def test_reload_ends_the_old_session(self):
         self.open_events()
+        old_page = self.sockets[-1] # Browser end of the old page's event stream
         port = self.start_server()
         self.request("POST", "/connect", {"host": "127.0.0.1", "port": str(port)})
         self.request("POST", "/send", {"type": "join", "username": "alice"})
+        old_page.close() # The browser closes the old page's stream when the page reloads
 
-        self.open_events() # A reload opens a new stream with no session
+        self.open_events() # The reloaded page is let in because the old page is gone
 
         self.assertIsNone(gui_client.server_connection)
+        self.assertEqual(len(gui_client.event_streams), 1)
 
     def test_slow_request_is_dropped(self):
         gui_client.REQUEST_TIMEOUT = 0.2 # Short wait so the test runs quickly

@@ -137,8 +137,6 @@ input, textarea { caret-color: var(--accent); }
 .note-err { background: var(--err-bg); color: var(--err-fg); }
 .note-info { background: var(--panel-soft); color: var(--ink-3); border: 1px solid var(--line-soft); }
 .connect-actions { display: flex; flex-direction: column; gap: 8px; }
-.connect-foot { font-size: 13px; color: var(--muted); line-height: 1.5; }
-.connect-foot code { font-family: var(--mono); font-size: 12px; color: var(--ink-3); background: var(--panel-soft); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--line-faint); }
 
 /* App layout: rail, post list, reading column */
 .app { min-height: 100vh; display: grid; grid-template-columns: 1fr; }
@@ -256,7 +254,6 @@ input, textarea { caret-color: var(--accent); }
 .locked p { max-width: 42ch; font-size: 15px; line-height: 1.5; color: var(--ink-4); }
 
 .open-panel { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line-faint); display: flex; flex-direction: column; gap: 8px; }
-.open-note { font-size: 13px; line-height: 1.45; color: var(--muted); }
 .open-row { display: flex; gap: 8px; }
 .open-input { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid #D3D7CF; border-radius: 10px; background: var(--panel); transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
 .open-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

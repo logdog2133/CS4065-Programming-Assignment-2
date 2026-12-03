@@ -44,7 +44,7 @@ const state = {
   composing: false,
   busy: false,
   streamReady: false,    // True once the event stream from gui_client.py is open
-  takenOver: false,      // True when this app was opened in another tab, which disconnects this one
+  elsewhere: false,      // True when the app is open in another tab, so this page waits for Use it here
   joining: false,        // True while a join request waits for its reply
   posting: false,        // True while a post waits for its reply, so a double click can't post twice
   pending: [],           // Requests waiting for their reply, oldest first. The server answers in order.
@@ -190,13 +190,18 @@ function handleMessage(m) {
       lostConnection(`Lost the connection to ${state.host}:${state.port}.`);
       return;
 
-    case 'bridge_taken_over': // Sent by gui_client.py when the app is opened in another tab
+    case 'bridge_busy':       // Sent by gui_client.py when another tab already has the app open
+    case 'bridge_taken_over': // Sent by gui_client.py when Use it here was selected in another tab
       events.close();
-      state.takenOver = true;
+      state.elsewhere = true;
       state.streamReady = false;
       state.phase = 'connect';
       state.pending = [];
-      state.connectError = 'Bulletin was opened in another tab or window, so this page was disconnected. Reload this page to use it here instead.';
+      state.offline = '';
+      state.joining = false;
+      state.connectError = m.type === 'bridge_busy'
+        ? 'Bulletin is already open in another tab or window. Use that tab, or select Use it here to move it to this tab.'
+        : 'Bulletin was moved to another tab or window. Select Use it here to move it back to this tab.';
       return;
 
     case 'ok':
@@ -335,7 +340,8 @@ function handleError(m, request) {
 
 async function onConnectSubmit(event) {
   event.preventDefault();
-  if (state.busy || state.joining || state.takenOver) return;
+  if (state.elsewhere) { useHere(); return; }
+  if (state.busy || state.joining) return;
   state.connectError = '';
   const username = $('username').value.trim();
 
@@ -531,15 +537,14 @@ function renderConnect() {
   $('connect-error').hidden = !state.connectError;
   $('connect-error').innerHTML = state.connectError ? icon('alert') + `<span>${esc(state.connectError)}</span>` : '';
   $('username').classList.toggle('is-invalid', !!state.connectError && joining);
-  $('connect-btn').disabled = state.busy || state.joining || !state.streamReady;
-  $('connect-btn').textContent = state.takenOver ? 'Open in another tab'
+  $('connect-btn').disabled = !state.elsewhere && (state.busy || state.joining || !state.streamReady);
+  $('connect-btn').textContent = state.elsewhere ? 'Use it here'
     : !state.streamReady ? 'Starting…'
     : state.busy ? 'Connecting…'
     : state.joining ? 'Joining…'
     : (joining ? 'Join board' : 'Connect and join');
   $('connect-disconnect').disabled = state.joining;
   $('connect-disconnect').hidden = !joining;
-  $('connect-foot').hidden = joining;
   if (state.username && !$('username').value) $('username').value = state.username;
 }
 
@@ -768,19 +773,33 @@ $('composer').addEventListener('keydown', (event) => {
 });
 
 // Server messages arrive through gui_client.py as server-sent events
-const events = new EventSource('/events');
-events.onmessage = (event) => {
-  let message;
-  try { message = JSON.parse(event.data); } catch (error) { return; }
-  handleMessage(message);
+let events = null;
+
+function openEvents(path) {
+  events = new EventSource(path);
+  events.onmessage = (event) => {
+    let message;
+    try { message = JSON.parse(event.data); } catch (error) { return; }
+    handleMessage(message);
+    render();
+  };
+  events.onopen = () => { state.streamReady = true; render(); };
+  events.onerror = () => {
+    if (events.readyState !== EventSource.OPEN && state.phase !== 'connect') {
+      lostConnection('The GUI helper (gui_client.py) stopped. Start it again, then reconnect.');
+    }
+  };
+}
+
+// Moves the app from another tab to this one
+function useHere() {
+  state.elsewhere = false;
+  state.connectError = '';
   render();
-};
-events.onopen = () => { state.streamReady = true; render(); };
-events.onerror = () => {
-  if (events.readyState !== EventSource.OPEN && state.phase !== 'connect') {
-    lostConnection('The GUI helper (gui_client.py) stopped. Start it again, then reconnect.');
-  }
-};
+  openEvents('/events/here');
+}
+
+openEvents('/events');
 
 render();
 $('username').focus();
