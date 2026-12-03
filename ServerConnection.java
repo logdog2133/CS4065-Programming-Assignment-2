@@ -15,18 +15,18 @@ import java.nio.charset.StandardCharsets;
 
 // Connection handling uses TCP sockets and JSON messages ending with a newline
 public final class ServerConnection implements Closeable {
-    // Use strict JSON parsing and keep characters such as < and > readable in outgoing text
+    // Using strict JSON parsing and keeping characters such as < and > readable in outgoing text
     private static final Gson JSON = new GsonBuilder()
             .setStrictness(Strictness.STRICT).disableHtmlEscaping().create();
     private final Socket socket = new Socket(); // TCP socket for this client
     private final BufferedReader reader; // Reads server messages one line at a time
     private final BufferedWriter writer; // Writes requests as UTF-8 text
 
-    // Connects to the selected server and prepares the input and output streams
+    // Connects to selected server and prepares input and output streams
     public ServerConnection(String host, int port) throws IOException {
         try {
-            socket.connect(new InetSocketAddress(host, port), 5000); // Wait up to five seconds for the connection
-            // Report invalid UTF-8 instead of replacing it with unreadable characters
+            socket.connect(new InetSocketAddress(host, port), 5000); // Wait up to five seconds for connection
+            // Report invalid UTF-8 instead of replacing it 
             reader = new BufferedReader(new InputStreamReader(socket.getInputStream(),
                     StandardCharsets.UTF_8.newDecoder()
                             .onMalformedInput(CodingErrorAction.REPORT)
@@ -34,21 +34,21 @@ public final class ServerConnection implements Closeable {
             writer = new BufferedWriter(new OutputStreamWriter(
                     socket.getOutputStream(), StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException error) {
-            socket.close(); // Release the socket if connecting or setting up the streams fails
+            socket.close(); // Release socket if connecting or setting up the streams fails
             throw error;
         }
     }
 
     // Main function for sending requests. The lock keeps writes from overlapping
     public synchronized void sendRequest(JsonObject request) throws IOException {
-        writer.write(JSON.toJson(request)); // Convert the request to JSON
-        writer.write('\n'); // Newline marks the end of the request
-        writer.flush(); // Send the buffered request before waiting for a reply
+        writer.write(JSON.toJson(request)); // Convert request to JSON
+        writer.write('\n'); // Newline marks end of request
+        writer.flush(); // Send buffered request before waiting for reply
     }
 
     // Reads one complete message even if TCP splits or combines messages between reads
     public String readLine() throws IOException {
-        return reader.readLine(); // Null means the server closed its sending side
+        return reader.readLine(); // Null means server closed its sending side
     }
 
     // Converts a JSON line to an object so response fields can be accessed by name
@@ -60,7 +60,7 @@ public final class ServerConnection implements Closeable {
         return response;
     }
 
-    // Closes the connection and lets a blocked receiving thread finish
+    // Closes connection and lets a blocked receiving thread finish
     @Override
     public void close() throws IOException {
         socket.close(); // Closing the socket also closes its input and output streams
