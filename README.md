@@ -1,48 +1,125 @@
 Logan Doyle, Pratham Prabhu, Joey Grace
 
-# CS4065-Programming-Assignment-2
+# CS4065 Programming Assignment 2
 
-## Installation and Requirements:
-This project uses Python 3 and the built-in libraries.
-No additional packages or installations are required.
+The Java console client connects to the Python bulletin board server over TCP.
+The original `client.py` remains available for comparison and interoperability testing.
+Both clients use the same UTF-8, newline-delimited JSON protocol.
 
-## Running the server:
-1. Open a terminal in the project directory
-2. Run the following command:
+## Requirements
+
+- Python 3 for the server and automated tests (standard library only).
+- JDK 17 or newer for the Java client; both `java` and `javac` must be on PATH.
+- Gson **2.11.0**, downloaded from Maven Central by the build instructions below.
+- On Linux/macOS: GNU Make and curl for `make` commands.
+
+## Run the server
+
+```sh
 python server.py
-3. The server will start listening for client connections at the default address of 127.0.0.1 on port 5000.
-Keep the server running while clients are connected.
+```
 
-## Running the client:
-1. Open a separate terminal in the project directory.
-2. Run the following command:
+The server listens on `0.0.0.0:5000`. Keep it running while clients are connected.
+Use `127.0.0.1` as the client address for local testing. For a separate computer,
+enter the server computer's LAN address and allow inbound TCP port 5000 in its firewall.
+
+## Build and run the Java client
+
+### Linux/macOS
+
+From the project directory:
+
+```sh
+make
+make run
+```
+
+The first build downloads Gson to `lib/` and compiles the three Java source files
+into `build/`. Start `make run` in a separate terminal for each client.
+
+### Windows PowerShell
+
+From the project directory:
+
+```powershell
+New-Item -ItemType Directory -Force lib, build
+curl.exe --fail --location https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar --output lib/gson-2.11.0.jar
+javac --release 17 -encoding UTF-8 -cp "lib/gson-2.11.0.jar" -d build Client.java ServerConnection.java ResponseHandler.java
+java -Dfile.encoding=UTF-8 -cp "build;lib/gson-2.11.0.jar" Client
+```
+
+Run the final command in another terminal to open another client. On Linux/macOS,
+the manual Java command uses `:` instead of `;` between classpath entries.
+
+Enter the server address and port when prompted; press Enter to use
+`127.0.0.1:5000`. Enter a unique username to join. If the username is taken,
+the client lets you try another one without reconnecting.
+
+To run the original Python client instead:
+
+```sh
 python client.py
-3. Enter the server address and port when prompted. (Press Enter to use the default values 127.0.0.1 and 5000)
-4. Enter a username to join the public bulletin board.
-To connect multiple clients, open a separate terminal and run python client.py again.
-Each client needs a unique username
+```
 
-### Available Commands:
-- %join Joins the public board
-- %leave Leaves the public board
-- %users Displays public board members
-- %post Create a public post
-- %message <id> REtrieve a public message
-- %exit Disconnect from the server
+## Commands
 
-### Private Group Commands:
-- %groups Displays available groups
-- %groupjoin <group> Join a group using the group ID
-- %groupusers <group> Displays members of a group
-- %grouppost <group> Create a post in a group
-- %groupmessage <group> <id> Retrieve a group message
-- %groupleave <group> Leaves a group
+| Command | Action |
+| --- | --- |
+| `%join` | Prompt for a username and join the public board again |
+| `%leave` | Leave the public board and all groups; keep the connection open |
+| `%users` | List public board members |
+| `%post` | Prompt for the public post subject and body |
+| `%message <id>` | Retrieve a public message, including its body |
+| `%exit` | Disconnect and exit |
+| `%groups` | List the five available private groups |
+| `%groupjoin <group>` | Join a group by ID or name |
+| `%groupusers <group>` | List members of a group you joined |
+| `%grouppost <group>` | Prompt for the group post subject and body |
+| `%groupmessage <group> <id>` | Retrieve a group message, including its body |
+| `%groupleave <group>` | Leave one group while keeping other memberships |
 
+For example, `%groupjoin 2` and `%groupjoin Sports` select the same group.
+Names ignore capitalization. Subjects and bodies are entered at separate prompts,
+so quotes, spaces, and Unicode text need no command-line escaping. Each prompt
+accepts one line. Message IDs must be positive integers.
 
-Post and group post will prompt the user to enter a subject and message body separately.<br/>
-Groups can be identified using the ID or name.<br/>
-The %leave command removes the user from the public board but keeps the connection open; the user can rejoin using %join.<br/>
-%exit command disconnects the client from the server.<br/>
+Joining shows existing members and the latest two post summaries. Live post
+notifications show summaries only; use `%message` or `%groupmessage` for the body.
+Private responses are labeled with the group name. Leaving or disconnecting clears
+memberships before the username becomes available again. Posts are stored in memory
+and reset when the server restarts.
+
+## Local automated tests
+
+These tests use loopback TCP connections or local socket pairs and start their own
+server instances. You do not need to run `server.py` separately.
+
+```sh
+make test
+```
+
+After building on Windows, run:
+
+```powershell
+python -B -m unittest -v test_server test_client test_java_client
+```
+
+The Java test suite uses `make all` when Make is installed. Without Make, build with
+the PowerShell commands above before running the tests. Tests cover public and group
+commands, Python/Java interoperability, membership cleanup, input validation,
+UTF-8/quoted text, fragmented and combined responses, and clean disconnects.
+
+## Source files and submission
+
+- `Client.java`: startup, command validation, console input, and client lifecycle.
+- `ServerConnection.java`: sockets, UTF-8 streams, JSON encoding, and request flushing.
+- `ResponseHandler.java`: server responses and public/group display labels.
+- `server.py`: Python server; `client.py`: original Python client.
+- `test_server.py`, `test_client.py`, `test_java_client.py`: local regression tests.
+- `Makefile`: dependency download, compile, run, and test commands.
+
+Submit source files, README, and Makefile. Do not submit `build/`, `lib/`, `.class`,
+`.jar`, or Python cache files. These generated files are excluded by `.gitignore`.
 
 ## Major Issues Encountered
 - One simple but troublesome issue we encountered with our project came from our choice to use JSON. Coordination of formatting was one of the most important parts of the project, and also one of the leading causes of errors. For example, we accidentally swapped "id" for "message_id" in a new method, so it failed. This helped us understand the importance of tracking important guidelines and changes between all group members.
