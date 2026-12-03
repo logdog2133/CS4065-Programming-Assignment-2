@@ -19,16 +19,16 @@ public final class Client {
             + "Group commands: %groups, %groupjoin <group>, %groupusers <group>, "
             + "%grouppost <group>, %groupmessage <group> <id>, %groupleave <group>";
 
-    // Records hold input, server responses, and disconnect notices until the main thread handles them
+    // Records hold input, server responses, and disconnect notices until main thread handles them
     private record InputLine(String line) {}
     private record ServerLine(String line) {}
     private record Disconnected(String reason) {}
-    private enum InputEnd { INSTANCE } // Marks the end of console input
+    private enum InputEnd { INSTANCE } // Marks end of console input
 
     private final BlockingQueue<Object> events = new LinkedBlockingQueue<>(); // Shared queue for input and server events
     private final Queue<String> pendingInput = new ArrayDeque<>(); // Holds typed lines until a prompt needs them
     private final ResponseHandler responses = new ResponseHandler(System.out);
-    private boolean running = true; // Keeps the client accepting input until exit or disconnect
+    private boolean running = true; // Keeps client accepting input until exit or disconnect
     private boolean inputEnded; // True after console input closes
     private boolean awaitingJoin; // True while waiting for the first join request to finish
     private Boolean joinResult; // Null while waiting, true if accepted, false if rejected
@@ -36,14 +36,14 @@ public final class Client {
 
     // Only main thread updates client state; worker threads supply events
     private void processEvent() throws InterruptedException {
-        Object event = events.take(); // Wait for the next input line or server event
+        Object event = events.take(); // Wait for next input line or server event
         if (event instanceof InputLine input) {
             pendingInput.add(input.line()); // Save input even if a server response is still pending
         } else if (event instanceof InputEnd) {
             inputEnded = true;
         } else if (event instanceof Disconnected closed) {
             System.out.println("\n" + closed.reason());
-            running = false; // Stop prompting when the server connection ends
+            running = false; // Stop prompting when server connection ends
         } else if (event instanceof ServerLine incoming) {
             try {
                 JsonObject response = ServerConnection.decode(incoming.line()); // Convert the JSON line to an object
@@ -60,7 +60,7 @@ public final class Client {
                 }
             } catch (JsonParseException | IllegalArgumentException | IllegalStateException
                     | NullPointerException | UnsupportedOperationException error) {
-                // Skip invalid JSON or missing fields and keep receiving
+                // Skips invalid JSON or missing fields and keeps receiving
                 System.out.println("\nReceived invalid JSON or response from server.");
             }
         }
@@ -73,7 +73,7 @@ public final class Client {
         while (running && pendingInput.isEmpty() && !inputEnded) {
             processEvent();
         }
-        return running && !pendingInput.isEmpty() ? pendingInput.remove() : null; // Null means input or connection ended
+        return running && !pendingInput.isEmpty() ? pendingInput.remove() : null; // Input or connection ended
     }
 
     // Reads console input on a separate thread so a blocked prompt doesn't stop receiving
@@ -89,11 +89,11 @@ public final class Client {
             } catch (IOException error) {
                 // Closed console handled same as EOF. Main thread cleans up
             } finally {
-                events.add(InputEnd.INSTANCE); // Let the main thread know there is no more input
+                events.add(InputEnd.INSTANCE); // Let main thread know there is no more input
             }
         }, "console-input");
         input.setDaemon(true); // Blocked terminal read shouldn't prevent disconnecting
-        input.start(); // Start reading without blocking the main thread
+        input.start(); // Start reading without blocking main thread
     }
 
     // Receiving functionality reads complete server messages and adds them to the event queue
@@ -101,7 +101,7 @@ public final class Client {
         Thread receiver = new Thread(() -> {
             try {
                 String line;
-                while ((line = connection.readLine()) != null) { // Read until the server closes its sending side
+                while ((line = connection.readLine()) != null) { // Read until server closes its sending side
                     events.add(new ServerLine(line));
                 }
                 events.add(new Disconnected("Connection closed."));
@@ -121,7 +121,7 @@ public final class Client {
         return request;
     }
 
-    // Groups can be picked by ID or name, so digits are sent as a number
+    // Groups can be picked by ID or name so digits are sent as a number
     private static void addGroup(JsonObject request, String group) {
         if (group.matches("[0-9]+")) {
             request.addProperty("group", new BigInteger(group)); // Large IDs can still be rejected by the server
@@ -133,7 +133,7 @@ public final class Client {
     // Converts a message ID and rejects anything that isn't a positive integer
     private static BigInteger messageId(String value) {
         try {
-            BigInteger id = new BigInteger(value); // Convert before sending the ID to the server
+            BigInteger id = new BigInteger(value); // Convert before sending the ID to server
             if (id.signum() > 0) {
                 return id;
             }
@@ -156,27 +156,27 @@ public final class Client {
                 continue;
             }
             JsonObject request = request("join");
-            request.addProperty("username", username.strip()); // Remove surrounding spaces from the username
+            request.addProperty("username", username.strip()); // Remove surrounding spaces from username
             awaitingJoin = true;
-            joinResult = null; // Clear the result of any previous attempt
+            joinResult = null; // Clear result of any previous attempt
             connection.sendRequest(request);
             while (running && joinResult == null) {
                 processEvent(); // Show notifications without mistaking for the join reply
             }
             awaitingJoin = false;
-            if (Boolean.TRUE.equals(joinResult)) { // Stop asking once the join is confirmed
+            if (Boolean.TRUE.equals(joinResult)) { // Stop asking once join is confirmed
                 return true;
             }
         }
         return false;
     }
 
-    // Command handling checks the arguments, prompts for extra fields, and sends the request
+    // Command handling checks arguments, prompts for extra fields, and sends the request
     private void command(String command) throws IOException, InterruptedException {
         if (command.isEmpty()) { // Ignore blank commands
             return;
         }
-        String[] parts = command.split("\\s+"); // Separate the command from its group or message ID
+        String[] parts = command.split("\\s+"); // Separate command from its group or message ID
         String name = parts[0];
         int arguments;
         // Each command needs zero, one, or two arguments after its name
@@ -185,19 +185,19 @@ public final class Client {
             case "%message", "%groupjoin", "%groupusers", "%groupleave", "%grouppost" -> arguments = 1;
             case "%groupmessage" -> arguments = 2;
             default -> {
-                // Display supported commands if the input doesn't match
+                // Display supported commands if input doesn't match
                 System.out.println(COMMANDS);
                 return;
             }
         }
-        if (parts.length != arguments + 1) { // Reject missing or extra arguments
+        if (parts.length != arguments + 1) { // Reject missing or extra args
             String usage = name.equals("%message") ? " <id>"
                     : name.equals("%groupmessage") ? " <group> <id>"
                     : arguments == 1 ? " <group>" : "";
             System.out.println("Usage: " + name + usage);
             return;
         }
-        if (name.equals("%exit")) { // Exit the command loop and run connection cleanup
+        if (name.equals("%exit")) { // Exit command loop and run connection cleanup
             running = false;
             return;
         }
@@ -211,7 +211,7 @@ public final class Client {
             }
             request.addProperty("id", id);
         }
-        if (arguments > 0 && !name.equals("%message")) { // Group commands take the group before any message ID
+        if (arguments > 0 && !name.equals("%message")) { // Group commands take the group before message ID
             addGroup(request, parts[1]);
         }
         // Join functionality lets the user request another join after leaving
@@ -243,7 +243,7 @@ public final class Client {
             request.addProperty("subject", subject);
             request.addProperty("body", body);
         }
-        // Leave, users, and groups only need their request type; leaving keeps the connection open
+        // Leave, users, and groups only need their request type; leaving keeps connection open
         if (running) {
             connection.sendRequest(request);
         }
@@ -269,7 +269,7 @@ public final class Client {
             System.out.println("Port must be an integer.");
             return;
         }
-        if (port < 1 || port > 65535) { // Check for a valid port range
+        if (port < 1 || port > 65535) { // Check for valid port range
             System.out.println("Port must be between 1 and 65535.");
             return;
         }
@@ -285,7 +285,7 @@ public final class Client {
                     if (command == null) {
                         break;
                     }
-                    command(command.strip()); // Remove surrounding spaces before checking the command
+                    command(command.strip()); // Remove surrounding spaces before checking command
                 }
             }
         } catch (IOException error) { // Report connection failure or a failed send and exit
@@ -298,7 +298,7 @@ public final class Client {
         }
     }
 
-    // Starts the client and preserves the interrupt flag if the main thread is interrupted
+    // Starts client and preserves the interrupt flag if main thread is interrupted
     public static void main(String[] args) {
         try {
             new Client().run();
