@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulletin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Connect screen: address, port, and username. Also used to rejoin after leaving the board. -->
+<section id="connect" class="connect board-surface" aria-labelledby="connect-title">
+  <form id="connect-form" class="connect-card" novalidate>
+    <div class="brand" id="brand-slot"></div>
+    <div>
+      <h1 id="connect-title">Connect to a board</h1>
+      <p class="lede" id="connect-lede">Enter the address of a running bulletin board server, then pick a name.</p>
+    </div>
+    <div id="connect-pill" class="server-pill" hidden></div>
+    <div class="field-row" id="server-fields">
+      <div class="field">
+        <label for="host">Server address</label>
+        <input id="host" class="input mono" type="text" value="127.0.0.1" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="port">Port</label>
+        <input id="port" class="input mono" type="text" inputmode="numeric" value="5000" autocomplete="off">
+      </div>
+    </div>
+    <div class="field">
+      <label for="username">Username</label>
+      <input id="username" class="input" type="text" placeholder="e.g. alice" autocomplete="nickname" spellcheck="false">
+    </div>
+    <div id="connect-note" class="connect-note note-info" hidden></div>
+    <div id="connect-error" class="connect-note note-err" role="alert" hidden></div>
+    <div class="connect-actions">
+      <button id="connect-btn" class="btn btn-primary btn-full" type="submit" disabled>Starting…</button>
+      <button id="connect-disconnect" class="btn btn-ghost btn-full" type="button" hidden>Disconnect</button>
+    </div>
+    <p class="connect-foot" id="connect-foot">Start the server first with <code>python3 server.py</code>. Each running <code>gui_client.py</code> is one user. For a second user, run <code>python3 gui_client.py 8081</code>.</p>
+  </form>
+</section>
+
+<!-- Main app: boards rail, post list, and reading column -->
+<div id="app" class="app" hidden>
+  <nav class="rail" id="rail" aria-label="Boards"></nav>
+
+  <section class="posts" aria-label="Posts">
+    <div id="posts-head"></div>
+    <div id="banner"></div>
+
+    <button type="button" id="compose-bar" class="promptbar needs-server">
+      <span class="avatar avatar-sm" id="compose-avatar"></span>
+      <span class="promptbar-hint" id="compose-hint"></span>
+      <span class="promptbar-go" id="compose-go"></span>
+    </button>
+
+    <form id="composer" class="composer swap" hidden novalidate>
+      <label for="subject" class="sr-only">Subject</label>
+      <input id="subject" class="composer-subject" type="text" placeholder="Subject" autocomplete="off">
+      <label for="body" class="sr-only">Message</label>
+      <textarea id="body" class="composer-body" rows="3"></textarea>
+      <div class="composer-foot">
+        <span class="composer-audience" id="composer-audience"></span>
+        <button type="button" class="btn btn-ghost" id="composer-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="composer-send"></button>
+      </div>
+    </form>
+
+    <div id="posts-body"></div>
+
+    <form id="open-panel" class="open-panel" novalidate>
+      <p class="open-note">You see the 2 latest posts from before you joined, plus everything since. Open an older one by its ID.</p>
+      <div class="open-row">
+        <label for="open-id" class="sr-only">Message ID</label>
+        <div class="open-input" id="open-box">
+          <span class="mono" aria-hidden="true">#</span>
+          <input id="open-id" class="mono" type="text" inputmode="numeric" placeholder="Message ID" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-outline needs-server" id="open-btn">Open</button>
+      </div>
+      <p class="open-error" id="open-error" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <main class="reader-col board-surface">
+    <div id="reader"></div>
+    <div class="side-panel">
+      <section class="side-section" id="people" aria-label="People here"></section>
+      <section class="side-section wide" id="activity" aria-label="Activity"></section>
+    </div>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -53,6 +53,30 @@ the client lets you try another one without reconnecting.
 - %message <id>: Retrieve a public message
 - %exit: Disconnect from the server
 
+## Running the GUI client (extra credit)
+
+The GUI is a browser page served by `gui_client.py`, which uses only the Python standard library.
+Browsers can't open raw TCP sockets, so `gui_client.py` holds the TCP socket to the server and
+passes the same JSON requests and replies between the page and the server.
+
+1. Start **one** server: `python3 server.py`
+   - On a Mac, port 5000 is used by AirPlay Receiver. Either turn it off (System Settings > General > AirDrop & Handoff),
+     or start the server on another port: `python3 -c "import server; server.PORT=5055; server.main()"`
+2. In another terminal run: `python3 gui_client.py`. Your browser opens http://127.0.0.1:8080/
+3. Enter the server address and port, pick a username, then select **Connect and join**.
+
+Each running `gui_client.py` is one user, and one browser tab. For a second user on the same computer,
+run `python3 gui_client.py 8081` and open http://127.0.0.1:8081/.
+
+**Everyone must use the same server address and port to be on the same board.** Two servers on
+different ports are two separate boards that can't see each other.
+
+**Teammates on other computers** (same Wi-Fi): clone the repo, run `python3 gui_client.py` on their own
+computer, and enter the server computer's IP address (find it with `ipconfig getifaddr en0` on a Mac) and the server's port.
+
+Everything the terminal client does is in the GUI: public posts, opening a message by ID, leaving and
+rejoining the board, and joining, posting in, and leaving the 5 private groups.
+
 ### Private Group Commands:
 - %groups: Displays available groups
 - %groupjoin <group>: Join a group using the group ID
@@ -74,3 +98,4 @@ The %leave command removes the user from the public board but keeps the connecti
 - One challenge we encountered was keeping public board messages seperate from messages posted withing individual groups. Each group needed its own message storage and message ID counter so that message from different groups would not get mixed around. We had to ensure that when a user requested a message, the server check the correct message collection based on where the request was for the public board or a private group.
 - Another issue was that we had to prevent users from joining a group multiple times and allowing the user to join mutliple different groups. We had to make sure that when a user joined a new group it did not affect the membership in another group, and that users could leave and join groups at will. We finally handled this by mainting separate membership lists for each group and checking membership befoore processing join and leave requests.
 - Making the Java client work with the Python server was a challenge. We had to preserve JSON formatting, group id types, and UTF-8 for both so special characters didn't cause issues. UTF-8 was necessary for command processing. Reading complete messages from TCP was also difficult, but we used the newline character to serve as the end of an object as stated above. This helped track objects that got split across reads. Keyboard input and notifcation handling also took some special care. We used separate threads for reading server responses and input with a shared event queue so the main thread was able to handle both.
+- Building the GUI was a challenge because browsers can't open raw TCP sockets, and the assignment requires sockets for all networking. We solved this with `gui_client.py`, a small helper written with only the Python standard library. It holds a raw TCP socket to the server, the same way `client.py` does, and passes the exact same JSON requests and replies to the browser page running on the same computer. The page and helper only accept requests from that local page. While testing on macOS, the server seemed to accept connections but never replied: port 5000 is used by the AirPlay Receiver. The GUI now reports when a server doesn't reply, and the README explains how to run the server on another port.

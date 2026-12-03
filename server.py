@@ -701,6 +701,7 @@ def serve_client(client_socket, address):
 
 def main():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket: # IPv4 TCP socket
+        server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) # Allows a restart right after the server stops
         server_socket.bind((HOST, PORT)) # Set the address and port for incoming connections
         server_socket.listen() # Start listening for clients
 
